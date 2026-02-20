@@ -233,17 +233,10 @@ export default function Home() {
   }, []);
 
   const handleConvert = async () => {
-    if (!files.length || loading) {
-      return;
-    }
+    if (!files.length) return;
 
-    let progressTimer;
     setLoading(true);
-    setProgress(8);
-
-    progressTimer = window.setInterval(() => {
-      setProgress((current) => (current >= 90 ? current : current + 3));
-    }, 200);
+    setProgress(10);
 
     try {
       const formData = new FormData();
@@ -253,435 +246,308 @@ export default function Home() {
 
       const response = await axios.post("/api/convert", formData, {
         responseType: "blob",
-        onUploadProgress: (event) => {
-          if (!event.total) {
-            return;
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) {
+            const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            setProgress(percentCompleted);
           }
-
-          const uploadedPercent = Math.round((event.loaded / event.total) * 55);
-          setProgress((current) => Math.max(current, Math.min(uploadedPercent, 60)));
-        },
-        onDownloadProgress: (event) => {
-          if (!event.total) {
-            return;
-          }
-
-          const downloadPercent = 60 + Math.round((event.loaded / event.total) * 35);
-          setProgress((current) => Math.max(current, Math.min(downloadPercent, 95)));
-        },
+        }
       });
 
-      const disposition = response.headers["content-disposition"];
-      const fallbackName =
-        files.length > 1
-          ? "converted-images.zip"
-          : `${files[0].name.replace(/\.[^/.]+$/, "")}.${targetFormat}`;
-      const filename = filenameFromDisposition(disposition) || fallbackName;
+      const filename = filenameFromDisposition(response.headers["content-disposition"])
+        || (files.length > 1 ? "converted.zip" : `converted.${targetFormat}`);
 
-      const url = URL.createObjectURL(response.data);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-      anchor.remove();
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
 
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setProgress(100);
       toast.success("Conversion complete");
-      clearFiles();
     } catch (error) {
-      const message = await getAxiosErrorMessage(error);
-      toast.error(message);
+      const msg = await getAxiosErrorMessage(error);
+      toast.error(msg);
     } finally {
-      window.clearInterval(progressTimer);
       setLoading(false);
-      window.setTimeout(() => setProgress(0), 250);
+      setProgress(0);
     }
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 opacity-70">
-        <div className="absolute -left-40 top-0 h-80 w-80 rounded-full bg-cyan-500/20 blur-3xl" />
-        <div className="absolute right-0 top-32 h-96 w-96 rounded-full bg-emerald-500/15 blur-3xl" />
+    <div className="min-h-screen bg-[#050505] text-zinc-300 font-sans selection:bg-cyan-500/30 flex flex-col relative overflow-hidden">
+      {/* Dynamic Ambient Background */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <motion.div
+          animate={{
+            scale: [1, 1.1, 1],
+            opacity: [0.15, 0.25, 0.15],
+          }}
+          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-600/20 rounded-full blur-[120px]"
+        />
+        <motion.div
+          animate={{
+            scale: [1, 1.2, 1],
+            opacity: [0.1, 0.2, 0.1],
+          }}
+          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 2 }}
+          className="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] bg-emerald-600/10 rounded-full blur-[120px]"
+        />
+        <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-[0.03] mix-blend-overlay"></div>
       </div>
 
-      <main className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6 md:pt-10">
-        <motion.nav
-          initial={{ opacity: 0, y: -12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: "easeOut" }}
-          className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-3 backdrop-blur-xl"
-        >
-          <a href="#" className="inline-flex items-center gap-2 font-space text-lg font-semibold text-white">
-            <Sparkles size={17} className="text-cyan-200" />
-            Image Magic Pro
-          </a>
-          <div className="hidden items-center gap-5 text-sm text-slate-300 md:flex">
-            <a href="#features" className="hover:text-white">Features</a>
-            <a href="#workflow" className="hover:text-white">Workflow</a>
-            <a href="#app" className="hover:text-white">Try Tool</a>
+      {/* Navbar */}
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-[#050505]/60 backdrop-blur-xl sticky top-0 z-50">
+        <div className="flex items-center gap-3 text-zinc-100 font-medium tracking-wide">
+          <div className="flex items-center justify-center p-1.5 rounded-xl bg-white/5 border border-white/10 shadow-[0_0_20px_rgba(34,211,238,0.15)] relative overflow-hidden group">
+            <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/10 to-emerald-500/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+            <svg width="22" height="22" viewBox="0 0 100 100" fill="none" className="drop-shadow-md relative z-10 transition-transform duration-300 group-hover:scale-110">
+              <defs>
+                <linearGradient id="magicGradient" x1="10%" y1="10%" x2="90%" y2="90%">
+                  <stop offset="0%" stopColor="#22d3ee" />
+                  <stop offset="100%" stopColor="#10b981" />
+                </linearGradient>
+              </defs>
+              <path d="M50 10 C50 32, 68 50, 90 50 C68 50, 50 68, 50 90 C50 68, 32 50, 10 50 C32 50, 50 32, 50 10 Z" fill="url(#magicGradient)" />
+              <circle cx="50" cy="50" r="8" fill="#ffffff" opacity="0.9" />
+              <path d="M75 25 C75 32, 82 35, 90 35 C82 35, 75 38, 75 45 C75 38, 68 35, 60 35 C68 35, 75 32, 75 25 Z" fill="#22d3ee" opacity="0.8" />
+              <path d="M25 75 C25 80, 30 82, 35 82 C30 82, 25 84, 25 89 C25 84, 20 82, 15 82 C20 82, 25 80, 25 75 Z" fill="#10b981" opacity="0.8" />
+            </svg>
           </div>
-          <a
-            href="#app"
-            className="rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
-          >
-            Open App
-          </a>
-        </motion.nav>
+          <span className="text-lg tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-zinc-100 to-zinc-400 font-bold">Image Magic Pro</span>
+        </div>
+        <a href="https://github.com/vardhan12178/image-magic-pro" target="_blank" rel="noreferrer" className="text-zinc-500 hover:text-zinc-200 transition-colors bg-white/5 hover:bg-white/10 p-2 rounded-full backdrop-blur-md border border-white/5">
+          <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg>
+        </a>
+      </nav>
 
-        <motion.section
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: "easeOut", delay: 0.05 }}
-          className="mt-6 rounded-3xl border border-white/10 bg-slate-900/75 p-6 backdrop-blur-xl sm:p-8"
-        >
-          <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
-            <div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-cyan-200">
-                <Sparkles size={14} />
-                Image conversion and screenshot editing
-              </span>
-              <h1 className="mt-4 font-space text-4xl font-semibold tracking-tight text-white sm:text-5xl md:text-6xl">
-                A focused image tool for everyday work.
-              </h1>
-              <p className="mt-4 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-                Convert and optimize assets, then edit clipboard screenshots instantly for release notes, tickets, and docs.
-              </p>
-
-              <div className="mt-6 flex flex-wrap gap-3">
-                <a
-                  href="#app"
-                  className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
-                >
-                  Start Converting
-                  <ArrowRight size={16} />
-                </a>
-                <a
-                  href="#workflow"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/5"
-                >
-                  View Workflow
-                </a>
-              </div>
-            </div>
-
-            <div className="grid gap-3">
-              {HIGHLIGHTS.map((item) => (
-                <div key={item.label} className="rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3">
-                  <p className="text-xs uppercase tracking-[0.16em] text-slate-400">{item.label}</p>
-                  <p className="mt-1 text-2xl font-semibold text-white">{item.value}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-8 rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-            <p className="text-xs uppercase tracking-[0.16em] text-slate-400">What you can do here</p>
-            <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-              <div className="rounded-lg border border-white/10 bg-slate-900/80 px-3 py-2 text-slate-200">
-                Convert one or many images to your target format.
-              </div>
-              <div className="rounded-lg border border-white/10 bg-slate-900/80 px-3 py-2 text-slate-200">
-                Export a single file directly or receive a ZIP for batches.
-              </div>
-              <div className="rounded-lg border border-white/10 bg-slate-900/80 px-3 py-2 text-slate-200">
-                Paste screenshots and edit locally before download.
-              </div>
-            </div>
-          </div>
-        </motion.section>
-
-        <section id="features" className="mt-6 grid gap-4 md:grid-cols-2">
-          {FEATURES.map((feature, idx) => {
-            const Icon = feature.icon;
-            return (
-              <motion.article
-                key={feature.title}
-                initial={{ opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.4 }}
-                transition={{ duration: 0.3, delay: idx * 0.04 }}
-                className="rounded-3xl border border-white/10 bg-slate-900/70 p-5"
-              >
-                <div className="inline-flex rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-2.5 text-cyan-100">
-                  <Icon size={18} />
-                </div>
-                <h2 className="mt-4 font-space text-2xl font-semibold text-white">{feature.title}</h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">{feature.description}</p>
-              </motion.article>
-            );
-          })}
-        </section>
-
-        <section id="workflow" className="mt-6 rounded-3xl border border-white/10 bg-slate-900/70 p-6 sm:p-8">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-[0.16em] text-slate-400">How it works</p>
-              <h2 className="mt-2 font-space text-3xl font-semibold text-white sm:text-4xl">A workflow your team can use in minutes</h2>
-            </div>
-            <a href="#app" className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/5">
-              Open the app section
-            </a>
-          </div>
-
-          <div className="mt-6 grid gap-3 md:grid-cols-3">
-            {STEPS.map((step, index) => (
-              <div key={step.title} className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200">Step {index + 1}</p>
-                <h3 className="mt-2 text-lg font-semibold text-white">{step.title}</h3>
-                <p className="mt-2 text-sm text-slate-300">{step.body}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section id="app" className="mt-6 rounded-3xl border border-white/10 bg-slate-900/72 p-5 backdrop-blur-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
-            <div>
-              <p className="text-xs uppercase tracking-[0.16em] text-slate-400">App workspace</p>
-              <h2 className="mt-1 font-space text-2xl font-semibold text-white sm:text-3xl">Convert and edit right here</h2>
-            </div>
-            <p className="rounded-full border border-emerald-300/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-100">
-              Workspace
+      <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 relative z-10 w-full">
+        <div className="w-full max-w-3xl">
+          <div className="text-center mb-10">
+            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-4 text-transparent bg-clip-text bg-gradient-to-br from-white via-zinc-200 to-zinc-500 pb-1">
+              Image Conversion & Editing
+            </h1>
+            <p className="text-zinc-400 text-sm sm:text-base max-w-xl mx-auto font-medium">
+              A fast, local-first utility for converting image formats and quick screenshot annotations.
             </p>
           </div>
 
-          <div className="mt-6 flex w-full max-w-md rounded-2xl border border-white/10 bg-slate-950/70 p-1">
-            <button
-              type="button"
-              onClick={() => setTab("convert")}
-              className={clsx(
-                "flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition",
-                tab === "convert" ? "bg-cyan-500 text-slate-950" : "text-slate-300 hover:bg-white/5"
-              )}
-            >
-              <Layers size={16} />
-              Convert
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("paste")}
-              className={clsx(
-                "flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition",
-                tab === "paste" ? "bg-cyan-500 text-slate-950" : "text-slate-300 hover:bg-white/5"
-              )}
-            >
-              <WandSparkles size={16} />
-              Screenshot Editor
-            </button>
-          </div>
+          <div className="bg-black/40 backdrop-blur-2xl border border-white/10 shadow-2xl shadow-black/50 rounded-2xl overflow-hidden flex flex-col ring-1 ring-white/5">
+            {/* Tabs */}
+            <div className="flex p-2 border-b border-white/5 bg-white/[0.02]">
+              <button
+                onClick={() => setTab("convert")}
+                className={clsx(
+                  "relative flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium rounded-xl transition-all",
+                  tab === "convert" ? "text-white" : "text-zinc-500 hover:text-zinc-300"
+                )}
+              >
+                {tab === "convert" && (
+                  <motion.div
+                    layoutId="activeTab"
+                    className="absolute inset-0 bg-white/10 rounded-xl"
+                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
+                  />
+                )}
+                <Layers size={16} className="relative z-10" />
+                <span className="relative z-10">Batch Convert</span>
+              </button>
+              <button
+                onClick={() => setTab("paste")}
+                className={clsx(
+                  "relative flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium rounded-xl transition-all",
+                  tab === "paste" ? "text-white" : "text-zinc-500 hover:text-zinc-300"
+                )}
+              >
+                {tab === "paste" && (
+                  <motion.div
+                    layoutId="activeTab"
+                    className="absolute inset-0 bg-white/10 rounded-xl"
+                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
+                  />
+                )}
+                <WandSparkles size={16} className="relative z-10" />
+                <span className="relative z-10">Screenshot Editor</span>
+              </button>
+            </div>
 
-          <section className="mt-4">
-            <AnimatePresence mode="wait">
-              {tab === "convert" ? (
-                <motion.div key="convert" {...cardAnimation} className="space-y-4">
-                  <div
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setIsDragOver(true);
-                    }}
-                    onDragLeave={(event) => {
-                      event.preventDefault();
-                      setIsDragOver(false);
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      setIsDragOver(false);
-                      if (event.dataTransfer.files?.length) {
-                        setIncomingFiles(event.dataTransfer.files);
-                      }
-                    }}
-                    className={clsx(
-                      "group relative rounded-3xl border border-dashed p-8 transition sm:p-12",
-                      isDragOver
-                        ? "border-cyan-300 bg-cyan-500/10"
-                        : "border-slate-600/70 bg-slate-900/70 hover:border-cyan-400/70"
-                    )}
+            {/* Content */}
+            <div className="p-6 sm:p-10 bg-transparent min-h-[420px] flex flex-col">
+              <AnimatePresence mode="wait">
+                {tab === "convert" ? (
+                  <motion.div
+                    key="convert"
+                    initial={{ opacity: 0, y: 15, filter: "blur(4px)" }}
+                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, y: -15, filter: "blur(4px)" }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="flex-1 flex flex-col"
                   >
-                    <input
-                      type="file"
-                      multiple
-                      accept={ACCEPTED_TYPES.join(",")}
-                      onChange={(event) => setIncomingFiles(event.target.files)}
-                      className="absolute inset-0 cursor-pointer opacity-0"
-                    />
-
-                    <div className="mx-auto flex max-w-md flex-col items-center text-center">
-                      <div className="rounded-2xl border border-cyan-400/30 bg-cyan-500/10 p-3 text-cyan-200">
+                    <div
+                      onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                      onDragLeave={(e) => { e.preventDefault(); setIsDragOver(false); }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragOver(false);
+                        if (e.dataTransfer.files?.length) {
+                          setIncomingFiles(e.dataTransfer.files);
+                        }
+                      }}
+                      className={clsx(
+                        "group relative flex-1 rounded-2xl border border-dashed transition-all duration-300 flex flex-col items-center justify-center text-center p-8 overflow-hidden",
+                        isDragOver ? "border-cyan-400 bg-cyan-400/10 scale-[1.02]" : "border-white/20 bg-white/[0.02] hover:border-white/40 hover:bg-white/[0.04]"
+                      )}
+                    >
+                      <input
+                        type="file"
+                        multiple
+                        accept={ACCEPTED_TYPES.join(",")}
+                        onChange={(e) => setIncomingFiles(e.target.files)}
+                        className="absolute inset-0 cursor-pointer opacity-0 z-10"
+                      />
+                      <div className={clsx(
+                        "mb-5 rounded-full p-4 transition-transform duration-500",
+                        isDragOver ? "bg-cyan-500/20 text-cyan-400 scale-110" : "bg-white/5 text-zinc-400 group-hover:scale-110 group-hover:bg-white/10 group-hover:text-zinc-200"
+                      )}>
                         <UploadCloud size={28} />
                       </div>
-                      <h3 className="mt-4 font-space text-2xl font-semibold text-white">Upload images</h3>
-                      <p className="mt-2 text-sm text-slate-300">
-                        Drag files here or click to browse. Batch conversion is supported.
-                      </p>
-                      <div className="mt-5 flex flex-wrap justify-center gap-2 text-xs text-slate-300">
-                        <span className="rounded-full border border-white/15 bg-slate-950/70 px-3 py-1">PNG</span>
-                        <span className="rounded-full border border-white/15 bg-slate-950/70 px-3 py-1">JPEG</span>
-                        <span className="rounded-full border border-white/15 bg-slate-950/70 px-3 py-1">WebP</span>
-                      </div>
-                    </div>
-                  </div>
+                      <p className="text-zinc-200 font-medium mb-1.5 text-lg">Click to upload or drag and drop</p>
+                      <p className="text-zinc-500 text-sm">Supports PNG, JPEG, and WebP natively</p>
 
-                  {files.length > 0 ? (
-                    <motion.div
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="rounded-3xl border border-white/10 bg-slate-900/70 p-5 backdrop-blur-sm sm:p-6"
-                    >
-                      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 text-sm text-slate-300">
-                          <CheckCircle2 size={16} className="text-emerald-300" />
-                          {files.length} file(s) selected - {formatBytes(totalSize)}
+                      {/* Decorative ambient light inside the drop zone */}
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-[50px] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
+                    </div>
+
+                    {files.length > 0 && (
+                      <div className="mt-8 space-y-5">
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="flex items-center justify-between gap-3 bg-white/5 border border-white/10 rounded-xl w-full p-3 shadow-inner"
+                        >
+                          <div className="flex items-center gap-3 text-sm text-zinc-200 font-medium">
+                            <div className="bg-emerald-500/20 p-1.5 rounded-md">
+                              <CheckCircle2 size={16} className="text-emerald-400" />
+                            </div>
+                            {files.length} file(s) selected
+                          </div>
+                          <button
+                            type="button"
+                            onClick={clearFiles}
+                            className="text-xs font-medium text-red-400 hover:text-red-300 flex items-center gap-1.5 transition-colors bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg"
+                          >
+                            <Trash2 size={14} /> Clear
+                          </button>
+                        </motion.div>
+
+                        <div className="grid grid-cols-2 gap-5">
+                          <div className="flex flex-col gap-2">
+                            <label className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">Target Format</label>
+                            <div className="relative">
+                              <select
+                                value={targetFormat}
+                                onChange={(e) => setTargetFormat(e.target.value)}
+                                className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 focus:border-cyan-500 transition-all appearance-none cursor-pointer shadow-inner"
+                              >
+                                {TARGET_FORMATS.map((fmt) => (
+                                  <option key={fmt} value={fmt} className="bg-zinc-900">{fmt.toUpperCase()}</option>
+                                ))}
+                              </select>
+                              <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500">
+                                <svg width="12" height="8" viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                  <path d="M1 1.5L6 6.5L11 1.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            <label className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">Optimization</label>
+                            <label className="flex items-center gap-3 h-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 cursor-pointer transition-all hover:bg-white/5 hover:border-white/20 shadow-inner group">
+                              <input
+                                type="checkbox"
+                                checked={compress}
+                                onChange={(e) => setCompress(e.target.checked)}
+                                className="rounded-[4px] w-4 h-4 bg-zinc-800 border-white/20 text-cyan-500 focus:ring-cyan-500/30 transition-all cursor-pointer"
+                              />
+                              <span className="text-sm text-zinc-300 group-hover:text-zinc-100 transition-colors font-medium">Compress output</span>
+                            </label>
+                          </div>
                         </div>
+
                         <button
                           type="button"
-                          onClick={clearFiles}
-                          className="inline-flex items-center gap-2 rounded-full border border-red-400/40 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/10"
+                          onClick={handleConvert}
+                          disabled={loading || files.length === 0}
+                          className={clsx(
+                            "w-full flex items-center justify-center gap-2 py-3.5 rounded-xl font-medium text-sm transition-all shadow-lg overflow-hidden relative",
+                            loading || files.length === 0
+                              ? "bg-white/5 text-zinc-500 cursor-not-allowed border border-white/5"
+                              : "bg-gradient-to-r from-zinc-100 to-zinc-300 text-black hover:from-white hover:to-white hover:shadow-cyan-500/20 active:scale-[0.98] border border-transparent shadow-xl"
+                          )}
                         >
-                          <Trash2 size={14} />
-                          Clear
+                          <span className="relative z-10 flex items-center gap-2">
+                            <Download size={18} />
+                            {downloadText}
+                          </span>
+                          {/* Shiny overlay effect on hover */}
+                          {!(loading || files.length === 0) && (
+                            <div className="absolute inset-0 -translate-x-full hover:animate-[shimmer_1.5s_infinite] bg-gradient-to-r from-transparent via-white/40 to-transparent z-0" />
+                          )}
                         </button>
-                      </div>
 
-                      <div className="max-h-44 space-y-2 overflow-y-auto rounded-2xl border border-white/10 bg-slate-950/60 p-3">
-                        {files.map((file) => (
-                          <div
-                            key={`${file.name}-${file.size}`}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-slate-900/90 px-3 py-2 text-sm"
+                        {loading && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden border border-white/5 p-px"
                           >
-                            <div className="flex min-w-0 items-center gap-2">
-                              <FileText size={15} className="shrink-0 text-cyan-200" />
-                              <p className="truncate text-slate-100">{file.name}</p>
-                            </div>
-                            <span className="shrink-0 text-xs text-slate-400">{formatBytes(file.size)}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="mt-5 grid gap-4 md:grid-cols-3">
-                        <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                          <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Source</p>
-                          <p className="mt-2 text-lg font-medium text-white">{currentFormat}</p>
-                        </div>
-
-                        <label className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                          <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Convert To</p>
-                          <select
-                            value={targetFormat}
-                            onChange={(event) => setTargetFormat(event.target.value)}
-                            className="mt-2 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none ring-cyan-400 focus:ring"
-                          >
-                            {TARGET_FORMATS.map((option) => (
-                              <option key={option} value={option}>
-                                {option.toUpperCase()}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.16em] text-slate-400">Optimization</p>
-                            <p className="mt-2 text-sm text-slate-100">Smaller output files</p>
-                          </div>
-                          <input
-                            type="checkbox"
-                            checked={compress}
-                            onChange={(event) => setCompress(event.target.checked)}
-                            className="h-5 w-5 rounded border-white/20 bg-slate-800 accent-cyan-400"
-                          />
-                        </label>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleConvert}
-                        disabled={loading || files.length === 0}
-                        className={clsx(
-                          "mt-5 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-semibold transition",
-                          loading || files.length === 0
-                            ? "cursor-not-allowed border border-white/10 bg-slate-800 text-slate-500"
-                            : "bg-cyan-400 text-slate-950 hover:bg-cyan-300"
-                        )}
-                      >
-                        <Download size={17} />
-                        {downloadText}
-                        {!loading && <ArrowRight size={16} />}
-                      </button>
-
-                      {loading ? (
-                        <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/70 p-3">
-                          <div className="mb-2 flex items-center justify-between text-xs text-slate-300">
-                            <span>Converting images...</span>
-                            <span>{Math.max(1, Math.min(100, progress))}%</span>
-                          </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
                             <div
-                              className="h-full rounded-full bg-cyan-400 transition-[width] duration-200 ease-out"
-                              style={{ width: `${Math.max(1, Math.min(100, progress))}%` }}
+                              className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full transition-all duration-300 ease-out shadow-[0_0_10px_rgba(34,211,238,0.5)]"
+                              style={{ width: Math.max(1, Math.min(100, progress)) + '%' }}
                             />
-                          </div>
-                        </div>
-                      ) : null}
-                    </motion.div>
-                  ) : null}
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="paste"
-                  {...cardAnimation}
-                  className="rounded-3xl border border-white/10 bg-slate-900/70 p-5 sm:p-6"
-                >
-                  {pastedImage ? (
-                    <ScreenshotEditor
-                      image={pastedImage}
-                      name={pastedName}
-                      format={pastedFormat}
-                      setFormat={setPastedFormat}
-                      setName={setPastedName}
-                    />
-                  ) : (
-                    <div className="rounded-3xl border border-dashed border-cyan-300/50 bg-slate-950/70 px-6 py-16 text-center sm:px-12">
-                      <div className="mx-auto w-fit rounded-2xl border border-cyan-400/30 bg-cyan-500/10 p-3 text-cyan-200">
-                        <ShieldCheck size={28} />
+                          </motion.div>
+                        )}
                       </div>
-                      <h3 className="mt-4 font-space text-2xl font-semibold text-white">Clipboard editor is ready</h3>
-                      <p className="mx-auto mt-2 max-w-lg text-sm text-slate-300 sm:text-base">
-                        Press <span className="rounded bg-slate-800 px-2 py-1 font-mono text-xs">Ctrl+V</span> to paste a screenshot and edit it locally.
-                      </p>
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
-        </section>
-
-        <section className="mt-6 rounded-3xl border border-white/10 bg-gradient-to-r from-cyan-500/20 to-emerald-500/15 p-6 sm:p-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-[0.16em] text-cyan-100">Want to use the tool now?</p>
-              <h2 className="mt-2 font-space text-3xl font-semibold text-white">Open the workspace and start converting</h2>
-              <p className="mt-2 text-sm text-slate-200">Upload files or paste a screenshot to begin.</p>
+                    )}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="paste"
+                    initial={{ opacity: 0, y: 15, filter: "blur(4px)" }}
+                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, y: -15, filter: "blur(4px)" }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="flex-1 flex flex-col"
+                  >
+                    {pastedImage ? (
+                      <ScreenshotEditor
+                        image={pastedImage}
+                        name={pastedName}
+                        format={pastedFormat}
+                        setFormat={setPastedFormat}
+                        setName={setPastedName}
+                      />
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-black/20 border border-white/5 rounded-2xl shadow-inner relative overflow-hidden group">
+                        <div className="absolute inset-0 bg-gradient-to-b from-white/[0.03] to-transparent pointer-events-none" />
+                        <div className="mb-6 rounded-2xl bg-gradient-to-br from-zinc-800/80 to-zinc-900/80 p-5 text-zinc-300 shadow-xl border border-white/10 transition-transform duration-500 group-hover:scale-110 group-hover:shadow-cyan-500/10 group-hover:border-white/20">
+                          <WandSparkles size={32} />
+                        </div>
+                        <h3 className="text-xl text-zinc-100 font-semibold mb-3 tracking-tight">Ready for Clipboard</h3>
+                        <p className="text-zinc-400 text-sm max-w-[280px] leading-relaxed">
+                          Press <kbd className="px-2 py-1 rounded-md bg-zinc-800 border border-zinc-700 shadow-sm text-xs font-mono text-zinc-200 mx-1">Ctrl+V</kbd> to paste a screenshot and open the rapid editor.
+                        </p>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-            <a
-              href="#app"
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-200"
-            >
-              Open Workspace
-              <ArrowRight size={16} />
-            </a>
           </div>
-        </section>
-
-        <footer className="mt-8 flex flex-col gap-3 border-t border-white/10 py-6 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-          <p>Copyright {new Date().getFullYear()} Image Magic Pro</p>
-          <div className="flex gap-4">
-            <span>Add policy/support links before public launch.</span>
-            <a href="#app" className="hover:text-slate-200">Product</a>
-          </div>
-        </footer>
+        </div>
       </main>
     </div>
   );
