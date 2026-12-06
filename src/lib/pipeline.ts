@@ -1,11 +1,13 @@
 import { encodeCanvas, getBitmap } from './codec';
+import { applyFrame, drawWatermark, redactedSource, WATERMARK_FONT } from './effects';
 import { applyPattern, resolveFormat, supportsTransparency } from './format';
 import { orientedSize, targetSize } from './geometry';
+import { getLogo } from './logo';
 import type { FileItem, Output, Settings } from './types';
 
 /** Draws crop → rotate/flip → resize onto a new canvas. */
 export function render(
-  bitmap: ImageBitmap,
+  bitmap: ImageBitmap | HTMLCanvasElement,
   item: FileItem,
   settings: Settings,
   scale: number,
@@ -49,19 +51,52 @@ export function render(
     ctx.fillRect(0, 0, W, H);
   }
   ctx.imageSmoothingQuality = 'high';
+  ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate((settings.rotate * Math.PI) / 180);
   ctx.scale(settings.flipH ? -1 : 1, settings.flipV ? -1 : 1);
   ctx.drawImage(source, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
   return canvas;
 }
 
+/**
+ * The whole edit, in order: redact → crop/rotate/resize → frame → watermark.
+ * `scale` shrinks the result (used by target-size search); frame and watermark
+ * are proportional, so they scale with it.
+ */
+export function compose(
+  bitmap: ImageBitmap,
+  item: FileItem,
+  settings: Settings,
+  scale: number,
+  fill: string | null,
+): HTMLCanvasElement {
+  const source = redactedSource(item.id, bitmap, item.redactions);
+  const framed = settings.frame.enabled;
+  let canvas = render(source, item, settings, scale, framed ? null : fill);
+  if (framed) canvas = applyFrame(canvas, settings.frame, fill);
+  if (settings.watermark.enabled) drawWatermark(canvas, settings.watermark, getLogo(settings.watermark.logoId));
+  return canvas;
+}
+
+/** Makes sure the watermark font is ready before drawing text with it. */
+export async function ensureFonts(settings: Settings) {
+  if (!settings.watermark.enabled || settings.watermark.kind !== 'text' || typeof document === 'undefined') return;
+  try {
+    await document.fonts.load(`650 32px ${WATERMARK_FONT}`);
+  } catch {
+    /* falls back to the system font */
+  }
+}
+
 export function settingsKey(item: FileItem, settings: Settings, index: number): string {
-  return JSON.stringify([item.crop, settings, index]);
+  return JSON.stringify([item.crop, item.redactions, settings, index]);
 }
 
 export async function processItem(item: FileItem, settings: Settings, index: number): Promise<Output> {
   const bitmap = await getBitmap(item.id, item.file);
+  await ensureFonts(settings);
   const format = resolveFormat(settings.format, item.sourceFormat);
   const fill = supportsTransparency(format) ? null : settings.background;
 
@@ -71,7 +106,7 @@ export async function processItem(item: FileItem, settings: Settings, index: num
   let missedTarget = false;
 
   if (settings.sizeMode === 'quality') {
-    canvas = render(bitmap, item, settings, 1, fill);
+    canvas = compose(bitmap, item, settings, 1, fill);
     blob = await encodeCanvas(canvas, format, settings.quality, settings.pngColors);
   } else {
     const result = await fitToTarget(bitmap, item, settings, format, fill);
@@ -120,7 +155,7 @@ async function fitToTarget(
   let last: { blob: Blob; canvas: HTMLCanvasElement; quality: number | null } | null = null;
 
   for (let attempt = 0; attempt < 8; attempt++) {
-    const canvas = render(bitmap, item, settings, scale, fill);
+    const canvas = compose(bitmap, item, settings, scale, fill);
 
     if (format === 'png') {
       for (const colors of [0, ...PNG_PALETTES]) {

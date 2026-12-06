@@ -2,14 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { forgetBitmap, getBitmap, isHeic, isSupportedFile, previewBlob } from './codec';
+import { forgetRedacted } from './effects';
+import { registerLogoFromDataUrl } from './logo';
+import type { SavedPreset } from './presetStore';
 import { readExif } from './exif';
 import { uniqueNames } from './format';
 import { centredCrop } from './geometry';
 import { processItem, settingsKey } from './pipeline';
 import { CROP_RATIOS, type QuickStart } from './presets';
-import { DEFAULT_SETTINGS, type FileItem, type Rect, type Settings } from './types';
+import { DEFAULT_SETTINGS, type FileItem, type Rect, type Redaction, type RedactStyle, type Settings } from './types';
 
-export type ToolId = 'compress' | 'resize' | 'crop' | 'convert' | 'rotate' | 'privacy';
+export type ToolId =
+  | 'compress'
+  | 'resize'
+  | 'crop'
+  | 'convert'
+  | 'rotate'
+  | 'redact'
+  | 'watermark'
+  | 'frame'
+  | 'privacy'
+  | 'presets';
 
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
 
@@ -36,6 +49,8 @@ export function useStudio() {
   const [cropRatioId, setCropRatioId] = useState('free');
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [redactStyle, setRedactStyle] = useState<RedactStyle>('blur');
+  const [activeRedaction, setActiveRedaction] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -64,6 +79,7 @@ export function useStudio() {
         height: 0,
         previewUrl: isHeic(file) ? '' : URL.createObjectURL(file),
         crop: null,
+        redactions: [],
         exif: null,
         status: 'loading',
         output: null,
@@ -100,6 +116,7 @@ export function useStudio() {
       URL.revokeObjectURL(item.previewUrl);
       if (item.output) URL.revokeObjectURL(item.output.url);
       forgetBitmap(id);
+      forgetRedacted(id);
       keys.current.delete(id);
     }
     setItems((list) => {
@@ -114,6 +131,7 @@ export function useStudio() {
       URL.revokeObjectURL(i.previewUrl);
       if (i.output) URL.revokeObjectURL(i.output.url);
       forgetBitmap(i.id);
+      forgetRedacted(i.id);
     });
     keys.current.clear();
     setItems([]);
@@ -124,7 +142,36 @@ export function useStudio() {
     setSettings((s) => ({ ...s, ...patch }));
   }, []);
 
+  const updateWatermark = useCallback((patch: Partial<Settings['watermark']>) => {
+    setSettings((s) => ({ ...s, watermark: { ...s.watermark, ...patch } }));
+  }, []);
+
+  const updateFrame = useCallback((patch: Partial<Settings['frame']>) => {
+    setSettings((s) => ({ ...s, frame: { ...s.frame, ...patch } }));
+  }, []);
+
   const setCrop = useCallback((id: string, crop: Rect | null) => patchItem(id, { crop }), [patchItem]);
+
+  const setRedactions = useCallback(
+    (id: string, redactions: Redaction[]) => patchItem(id, { redactions }),
+    [patchItem],
+  );
+
+  /** Changes the style of the selected box too, so the panel and the box agree. */
+  const chooseRedactStyle = useCallback(
+    (style: RedactStyle) => {
+      setRedactStyle(style);
+      if (!activeRedaction) return;
+      setItems((list) =>
+        list.map((it) =>
+          it.redactions.some((r) => r.id === activeRedaction)
+            ? { ...it, redactions: it.redactions.map((r) => (r.id === activeRedaction ? { ...r, style } : r)) }
+            : it,
+        ),
+      );
+    },
+    [activeRedaction],
+  );
 
   const applyCropRatio = useCallback((ratioId: string) => {
     setCropRatioId(ratioId);
@@ -138,10 +185,33 @@ export function useStudio() {
     (qs: QuickStart) => {
       setSettings({ ...DEFAULT_SETTINGS, ...qs.settings });
       applyCropRatio(qs.cropRatio ?? 'free');
-      setTool(qs.cropRatio ? 'crop' : 'compress');
+      setTool(qs.tool ?? (qs.cropRatio ? 'crop' : 'compress'));
     },
     [applyCropRatio],
   );
+
+  const applyPreset = useCallback(
+    async (preset: SavedPreset) => {
+      const next = preset.settings;
+      if (next.watermark.logoId && preset.logo) {
+        try {
+          await registerLogoFromDataUrl(preset.logo, next.watermark.logoId);
+        } catch {
+          setNotice("The preset's logo couldn't be loaded, so the watermark is off.");
+          next.watermark = { ...next.watermark, enabled: false };
+        }
+      }
+      setSettings(next);
+      applyCropRatio(preset.cropRatio);
+      setNotice(`Applied “${preset.name}” to ${itemsRef.current.length || 'new'} image${itemsRef.current.length === 1 ? '' : 's'}.`);
+    },
+    [applyCropRatio],
+  );
+
+  const resetSettings = useCallback(() => {
+    setSettings(DEFAULT_SETTINGS);
+    applyCropRatio('free');
+  }, [applyCropRatio]);
 
   // Live preview: re-process the selected image whenever its inputs change.
   const selected = items.find((i) => i.id === selectedId) ?? null;
@@ -253,7 +323,16 @@ export function useStudio() {
     remove,
     clear,
     updateSettings,
+    updateWatermark,
+    updateFrame,
     setCrop,
+    setRedactions,
+    redactStyle,
+    chooseRedactStyle,
+    activeRedaction,
+    setActiveRedaction,
+    applyPreset,
+    resetSettings,
     applyCropRatio,
     quickStart,
     exportAll,

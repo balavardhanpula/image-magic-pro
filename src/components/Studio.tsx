@@ -28,7 +28,8 @@ export function Studio() {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const hasItems = studio.items.length > 0;
-  const toolLabel = TOOLS.find((t) => t.id === studio.tool)?.label;
+  const toolDef = TOOLS.find((t) => t.id === studio.tool);
+  const toolLabel = toolDef?.title ?? toolDef?.label;
 
   useEffect(() => {
     const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');

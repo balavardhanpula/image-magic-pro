@@ -7,6 +7,7 @@ import { CROP_RATIOS, RESIZE_CHIPS, TARGET_CHIPS } from '@/lib/presets';
 import type { OutputFormat, ResizeMode, Settings } from '@/lib/types';
 import type { Studio } from '@/lib/useStudio';
 import { Chip, Chips, NumberField, PanelSection, Segmented, Toggle } from './ui';
+import { FramePanel, PresetsPanel, RedactPanel, WatermarkPanel } from './PanelsMore';
 
 export function ToolPanel({ studio }: { studio: Studio }) {
   switch (studio.tool) {
@@ -22,6 +23,14 @@ export function ToolPanel({ studio }: { studio: Studio }) {
       return <RotatePanel studio={studio} />;
     case 'privacy':
       return <PrivacyPanel studio={studio} />;
+    case 'redact':
+      return <RedactPanel studio={studio} />;
+    case 'watermark':
+      return <WatermarkPanel studio={studio} />;
+    case 'frame':
+      return <FramePanel studio={studio} />;
+    case 'presets':
+      return <PresetsPanel studio={studio} />;
   }
 }
 
@@ -361,6 +370,7 @@ export function ExportBox({ studio }: { studio: Studio }) {
                 {out.quality !== null && studio.settings.sizeMode === 'target' ? ` · quality ${out.quality}` : ''}
               </p>
               {out.missedTarget && <p className="export-warn">Couldn&apos;t get under {studio.settings.targetKB} KB. This is the smallest it gets.</p>}
+              {selected.status === 'error' && selected.error && <p className="export-warn">{selected.error}</p>}
             </>
           ) : selected.error ? (
             <p className="export-warn">{selected.error}</p>

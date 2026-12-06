@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { getBitmap } from '@/lib/codec';
 import { formatBytes, resolveFormat, supportsTransparency } from '@/lib/format';
 import { clampRect } from '@/lib/geometry';
-import { render } from '@/lib/pipeline';
+import { compose, ensureFonts } from '@/lib/pipeline';
 import { CROP_RATIOS } from '@/lib/presets';
-import type { FileItem, Rect, Settings } from '@/lib/types';
+import type { FileItem, Rect, Redaction, RedactStyle, Settings } from '@/lib/types';
 import type { Studio } from '@/lib/useStudio';
 
 /** Largest box with the given aspect that fits inside the element. */
@@ -46,6 +46,17 @@ export function Stage({ studio }: { studio: Studio }) {
     const ratio = CROP_RATIOS.find((c) => c.id === studio.cropRatioId)?.ratio ?? null;
     return <CropView item={selected} ratio={ratio} onChange={(r) => studio.setCrop(selected.id, r)} />;
   }
+  if (tool === 'redact') {
+    return (
+      <RedactView
+        item={selected}
+        style={studio.redactStyle}
+        active={studio.activeRedaction}
+        onSelect={studio.setActiveRedaction}
+        onChange={(list) => studio.setRedactions(selected.id, list)}
+      />
+    );
+  }
   return <CompareView item={selected} settings={settings} />;
 }
 
@@ -62,9 +73,9 @@ function CompareView({ item, settings }: { item: FileItem; settings: Settings })
   // "Before" is the same crop, rotation and size drawn losslessly, so only compression differs.
   useEffect(() => {
     let cancelled = false;
-    getBitmap(item.id, item.file).then((bitmap) => {
+    Promise.all([getBitmap(item.id, item.file), ensureFonts(settings)]).then(([bitmap]) => {
       if (cancelled || !refCanvas.current) return;
-      const canvas = render(bitmap, item, settings, 1, supportsTransparency(format) ? null : settings.background);
+      const canvas = compose(bitmap, item, settings, 1, supportsTransparency(format) ? null : settings.background);
       const target = refCanvas.current;
       target.width = canvas.width;
       target.height = canvas.height;
@@ -75,7 +86,7 @@ function CompareView({ item, settings }: { item: FileItem; settings: Settings })
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, item.crop, settings.rotate, settings.flipH, settings.flipV, settings.resize, settings.background, format]);
+  }, [item.id, item.crop, item.redactions, settings.rotate, settings.flipH, settings.flipV, settings.resize, settings.background, settings.watermark, settings.frame, format]);
 
   return (
     <div className="stage-fill" ref={boxRef}>
@@ -180,6 +191,171 @@ function CropView({ item, ratio, onChange }: { item: FileItem; ratio: number | n
           ))}
           <span className="crop-size">{crop.width} × {crop.height}</span>
         </div>
+      </div>
+    </div>
+  );
+}
+
+type BoxDrag =
+  | { mode: 'draw'; startX: number; startY: number; id: string }
+  | { mode: 'move' | 'resize'; startX: number; startY: number; id: string; start: Rect };
+
+const STYLE_LABEL: Record<RedactStyle, string> = { blur: 'Blur', pixelate: 'Pixelate', solid: 'Solid' };
+
+function newId() {
+  return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** Draw boxes over the original to hide faces, numbers, names and so on. */
+function RedactView({
+  item,
+  style,
+  active,
+  onSelect,
+  onChange,
+}: {
+  item: FileItem;
+  style: RedactStyle;
+  active: string | null;
+  onSelect: (id: string | null) => void;
+  onChange: (list: Redaction[]) => void;
+}) {
+  const { ref, box } = useFit(item.width, item.height);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const scale = box.w / item.width || 1;
+  const drag = useRef<BoxDrag | null>(null);
+  const list = item.redactions;
+  const listRef = useRef(list);
+  listRef.current = list;
+
+  function toSource(e: ReactPointerEvent) {
+    const r = frameRef.current!.getBoundingClientRect();
+    return {
+      x: Math.min(item.width, Math.max(0, (e.clientX - r.left) / scale)),
+      y: Math.min(item.height, Math.max(0, (e.clientY - r.top) / scale)),
+    };
+  }
+
+  function startDraw(e: ReactPointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    frameRef.current!.setPointerCapture(e.pointerId);
+    const p = toSource(e);
+    const id = newId();
+    drag.current = { mode: 'draw', startX: p.x, startY: p.y, id };
+    onSelect(id);
+  }
+
+  function startBox(mode: 'move' | 'resize', r: Redaction, e: ReactPointerEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    frameRef.current!.setPointerCapture(e.pointerId);
+    const p = toSource(e);
+    drag.current = { mode, startX: p.x, startY: p.y, id: r.id, start: r.rect };
+    onSelect(r.id);
+  }
+
+  function move(e: ReactPointerEvent) {
+    const d = drag.current;
+    if (!d) return;
+    const p = toSource(e);
+    const current = listRef.current;
+    if (d.mode === 'draw') {
+      const rect = {
+        x: Math.round(Math.min(d.startX, p.x)),
+        y: Math.round(Math.min(d.startY, p.y)),
+        width: Math.round(Math.abs(p.x - d.startX)),
+        height: Math.round(Math.abs(p.y - d.startY)),
+      };
+      const exists = current.some((r) => r.id === d.id);
+      // Ignore tiny accidental drags until they're big enough to be a box.
+      if (!exists && rect.width * scale < 6 && rect.height * scale < 6) return;
+      onChange(exists ? current.map((r) => (r.id === d.id ? { ...r, rect } : r)) : [...current, { id: d.id, rect, style }]);
+      return;
+    }
+    const dx = p.x - d.startX;
+    const dy = p.y - d.startY;
+    const s = d.start;
+    const rect =
+      d.mode === 'move'
+        ? clampRect({ ...s, x: s.x + dx, y: s.y + dy }, item.width, item.height)
+        : clampRect({ ...s, width: Math.max(8, s.width + dx), height: Math.max(8, s.height + dy) }, item.width, item.height);
+    onChange(current.map((r) => (r.id === d.id ? { ...r, rect } : r)));
+  }
+
+  function end() {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.mode === 'draw') {
+      const made = listRef.current.find((r) => r.id === d.id);
+      if (!made) onSelect(null);
+      else if (made.rect.width < 4 || made.rect.height < 4) {
+        onChange(listRef.current.filter((r) => r.id !== d.id));
+        onSelect(null);
+      }
+    }
+  }
+
+  // Delete or Backspace removes the selected box.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!active || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select')) return;
+      if (!listRef.current.some((r) => r.id === active)) return;
+      e.preventDefault();
+      onChange(listRef.current.filter((r) => r.id !== active));
+      onSelect(null);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, onChange, onSelect]);
+
+  return (
+    <div className="stage-fill" ref={ref}>
+      <div
+        ref={frameRef}
+        className="frame is-redact"
+        style={{ width: box.w, height: box.h }}
+        onPointerDown={startDraw}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.previewUrl} alt={`${item.name}, original`} className="frame-layer" draggable={false} />
+        {list.map((r) => (
+          <div
+            key={r.id}
+            className={`redact-box is-${r.style}${r.id === active ? ' is-active' : ''}`}
+            style={{ left: r.rect.x * scale, top: r.rect.y * scale, width: r.rect.width * scale, height: r.rect.height * scale }}
+            onPointerDown={(e) => startBox('move', r, e)}
+            role="button"
+            tabIndex={0}
+            aria-label={`${STYLE_LABEL[r.style]} box. Press Delete to remove.`}
+            onFocus={() => onSelect(r.id)}
+          >
+            {r.id === active && (
+              <>
+                <button
+                  type="button"
+                  className="redact-remove"
+                  aria-label="Remove this box"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChange(list.filter((x) => x.id !== r.id));
+                    onSelect(null);
+                  }}
+                >
+                  <X size={14} />
+                </button>
+                <span className="redact-handle" onPointerDown={(e) => startBox('resize', r, e)} aria-hidden="true" />
+              </>
+            )}
+          </div>
+        ))}
+        {!list.length && <span className="redact-hint">Drag over anything you want to hide</span>}
       </div>
     </div>
   );

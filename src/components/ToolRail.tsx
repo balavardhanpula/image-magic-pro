@@ -1,15 +1,19 @@
 'use client';
 
-import { Crop, FileType2, Gauge, RotateCw, Scaling, ShieldCheck } from 'lucide-react';
+import { Bookmark, Crop, EyeOff, FileType2, Frame, Gauge, RotateCw, Scaling, ShieldCheck, Stamp } from 'lucide-react';
 import type { ToolId } from '@/lib/useStudio';
 
-export const TOOLS: { id: ToolId; label: string; icon: typeof Gauge }[] = [
+export const TOOLS: { id: ToolId; label: string; title?: string; icon: typeof Gauge }[] = [
   { id: 'compress', label: 'Compress', icon: Gauge },
   { id: 'resize', label: 'Resize', icon: Scaling },
   { id: 'crop', label: 'Crop', icon: Crop },
   { id: 'convert', label: 'Convert', icon: FileType2 },
   { id: 'rotate', label: 'Rotate', icon: RotateCw },
+  { id: 'redact', label: 'Redact', title: 'Hide parts', icon: EyeOff },
+  { id: 'watermark', label: 'Watermark', icon: Stamp },
+  { id: 'frame', label: 'Frame', title: 'Screenshot frame', icon: Frame },
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
+  { id: 'presets', label: 'Presets', title: 'Presets', icon: Bookmark },
 ];
 
 export function ToolRail({ tool, onChange }: { tool: ToolId; onChange: (t: ToolId) => void }) {

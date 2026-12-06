@@ -21,6 +21,8 @@ export interface QuickStart {
   title: string;
   detail: string;
   cropRatio: string | null;
+  /** Tool to open afterwards. Defaults to Crop when there's a crop, else Compress. */
+  tool?: 'frame' | 'watermark' | 'redact';
   settings: Partial<Settings>;
 }
 
@@ -52,6 +54,14 @@ export const QUICK_STARTS: QuickStart[] = [
     detail: 'Square crop, 1080 × 1080, JPEG',
     cropRatio: '1:1',
     settings: { format: 'jpeg', quality: 88, sizeMode: 'quality', resize: { ...DEFAULT_SETTINGS.resize, mode: 'exact', width: 1080, height: 1080 } },
+  },
+  {
+    id: 'screenshot',
+    title: 'Screenshot to share',
+    detail: 'Window frame on a gradient, WebP',
+    cropRatio: null,
+    tool: 'frame',
+    settings: { format: 'webp', quality: 90, sizeMode: 'quality', frame: { ...DEFAULT_SETTINGS.frame, enabled: true } },
   },
   {
     id: 'heic',
