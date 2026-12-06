@@ -1,76 +1,30 @@
 # Image Magic Pro
 
-Image Magic Pro is a modern web app for quick image conversion and local screenshot editing.
+Compress, resize, crop and convert images right in the browser. Nothing is uploaded: every file is decoded, edited and encoded on your own device.
 
-## Features
+## What it does
 
-- Convert PNG, JPEG, and WebP files
-- Batch conversion with ZIP download for multiple files
-- Single file direct download with correct output extension
-- Optional optimization mode for smaller output files
-- Clipboard screenshot editor (runs in the browser)
-- Rotation, filters, filename control, and export format selection
-- Visual conversion progress bar while processing
+- **Compress** by quality, or to a target size ("under 50 KB"), with a before/after slider
+- **Resize** by percent, width, height, exact size or fit-inside, without upscaling by accident
+- **Crop** with free or fixed shapes, including Indian form-photo (3.5 × 4.5) and signature (7:3) ratios
+- **Convert** between JPEG, PNG, WebP and AVIF; opens iPhone HEIC photos
+- **Rotate and flip**
+- **Privacy**: shows the hidden details in each photo (camera, date, GPS location) and removes them all on save
+- **Batch**: work on many images at once, rename them with a pattern, download one file or a ZIP
+- Quick starts for common jobs: web images, form photos, signatures, Instagram posts, HEIC to JPEG
 
-## Tech Stack
+## Tech
 
-- Next.js (App Router)
-- React
-- Tailwind CSS
-- `sharp` for server-side image conversion
-- `jszip` for batch ZIP output
+- Next.js (App Router, static) with React and TypeScript
+- Canvas for drawing and resizing; WebAssembly AVIF encoder (`@jsquash/avif`)
+- `heic2any` for HEIC, `upng-js` for palette PNGs, `exifr` for reading metadata, `jszip` for ZIP downloads
+- Vitest for the geometry and naming helpers
 
-## Getting Started
-
-### 1) Install dependencies
+## Run it
 
 ```bash
 npm install
+npm run dev        # http://localhost:3000
+npm test           # unit tests
+npm run build      # production build
 ```
-
-### 2) Run the development server
-
-```bash
-npm run dev
-```
-
-Open http://localhost:3000
-
-## Scripts
-
-- `npm run dev` - Start local dev server
-- `npm run build` - Build production app
-- `npm run start` - Start production server
-- `npm run lint` - Run lint checks
-
-## How Conversion Works
-
-1. Upload one or more images from the Convert tab.
-2. Choose target format (`WEBP`, `JPEG`, `PNG`) and optimization mode.
-3. Click download/convert.
-4. Receive:
-	- one converted image for a single input, or
-	- a ZIP containing all converted files for batch input.
-
-## API
-
-### `POST /api/convert`
-
-#### FormData fields
-
-- `files`: one or more image files
-- `targetFormat`: `webp` | `jpeg` | `png`
-- `compress`: `true` | `false`
-
-#### Responses
-
-- `200 image/*` for single-file conversion
-- `200 application/zip` for multi-file conversion
-- `400` for bad input
-- `500` for server conversion errors
-
-## Notes
-
-- The screenshot editor operations happen in-browser on canvas.
-- Conversion endpoint uses `sharp`, so Node runtime support is required.
-- If favicon changes do not appear immediately, do a hard refresh (`Ctrl+F5`).

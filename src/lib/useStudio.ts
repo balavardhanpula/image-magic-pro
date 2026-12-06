@@ -1,0 +1,264 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { forgetBitmap, getBitmap, isHeic, isSupportedFile, previewBlob } from './codec';
+import { readExif } from './exif';
+import { uniqueNames } from './format';
+import { centredCrop } from './geometry';
+import { processItem, settingsKey } from './pipeline';
+import { CROP_RATIOS, type QuickStart } from './presets';
+import { DEFAULT_SETTINGS, type FileItem, type Rect, type Settings } from './types';
+
+export type ToolId = 'compress' | 'resize' | 'crop' | 'convert' | 'rotate' | 'privacy';
+
+const MAX_FILE_BYTES = 60 * 1024 * 1024;
+
+function uid() {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export function useStudio() {
+  const [items, setItems] = useState<FileItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [tool, setTool] = useState<ToolId>('compress');
+  const [cropRatioId, setCropRatioId] = useState('free');
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const keys = useRef(new Map<string, string>());
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const cropRatioRef = useRef(cropRatioId);
+  cropRatioRef.current = cropRatioId;
+
+  const patchItem = useCallback((id: string, patch: Partial<FileItem>) => {
+    setItems((list) => list.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }, []);
+
+  const addFiles = useCallback(
+    (incoming: FileList | File[]) => {
+      const files = Array.from(incoming);
+      const accepted = files.filter((f) => isSupportedFile(f) && f.size <= MAX_FILE_BYTES);
+      const skipped = files.length - accepted.length;
+      if (skipped > 0) setNotice(`${skipped} file${skipped > 1 ? 's were' : ' was'} skipped: only images up to 60 MB.`);
+      if (!accepted.length) return;
+
+      const fresh: FileItem[] = accepted.map((file) => ({
+        id: uid(),
+        file,
+        name: file.name || 'pasted-image.png',
+        size: file.size,
+        sourceFormat: file.type || file.name.split('.').pop() || 'image',
+        width: 0,
+        height: 0,
+        previewUrl: isHeic(file) ? '' : URL.createObjectURL(file),
+        crop: null,
+        exif: null,
+        status: 'loading',
+        output: null,
+        error: null,
+      }));
+      setItems((list) => [...list, ...fresh]);
+      setSelectedId((cur) => cur ?? fresh[0].id);
+
+      fresh.forEach(async (item) => {
+        try {
+          const bitmap = await getBitmap(item.id, item.file);
+          const ratio = CROP_RATIOS.find((c) => c.id === cropRatioRef.current)?.ratio ?? null;
+          const previewUrl = item.previewUrl || URL.createObjectURL(await previewBlob(bitmap));
+          const exif = await readExif(item.file);
+          patchItem(item.id, {
+            width: bitmap.width,
+            height: bitmap.height,
+            previewUrl,
+            exif,
+            crop: ratio ? centredCrop(bitmap.width, bitmap.height, ratio) : null,
+            status: 'ready',
+          });
+        } catch {
+          patchItem(item.id, { status: 'error', error: "This image couldn't be opened. It may be damaged or in an unsupported format." });
+        }
+      });
+    },
+    [patchItem],
+  );
+
+  const remove = useCallback((id: string) => {
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (item) {
+      URL.revokeObjectURL(item.previewUrl);
+      if (item.output) URL.revokeObjectURL(item.output.url);
+      forgetBitmap(id);
+      keys.current.delete(id);
+    }
+    setItems((list) => {
+      const next = list.filter((i) => i.id !== id);
+      setSelectedId((cur) => (cur === id ? next[0]?.id ?? null : cur));
+      return next;
+    });
+  }, []);
+
+  const clear = useCallback(() => {
+    itemsRef.current.forEach((i) => {
+      URL.revokeObjectURL(i.previewUrl);
+      if (i.output) URL.revokeObjectURL(i.output.url);
+      forgetBitmap(i.id);
+    });
+    keys.current.clear();
+    setItems([]);
+    setSelectedId(null);
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<Settings>) => {
+    setSettings((s) => ({ ...s, ...patch }));
+  }, []);
+
+  const setCrop = useCallback((id: string, crop: Rect | null) => patchItem(id, { crop }), [patchItem]);
+
+  const applyCropRatio = useCallback((ratioId: string) => {
+    setCropRatioId(ratioId);
+    const ratio = CROP_RATIOS.find((c) => c.id === ratioId)?.ratio ?? null;
+    setItems((list) =>
+      list.map((it) => (it.width ? { ...it, crop: ratio ? centredCrop(it.width, it.height, ratio) : null } : it)),
+    );
+  }, []);
+
+  const quickStart = useCallback(
+    (qs: QuickStart) => {
+      setSettings({ ...DEFAULT_SETTINGS, ...qs.settings });
+      applyCropRatio(qs.cropRatio ?? 'free');
+      setTool(qs.cropRatio ? 'crop' : 'compress');
+    },
+    [applyCropRatio],
+  );
+
+  // Live preview: re-process the selected image whenever its inputs change.
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+  const selectedIndex = selected ? items.indexOf(selected) : -1;
+  const previewKey = selected && selected.width > 0 ? settingsKey(selected, settings, selectedIndex) : null;
+
+  useEffect(() => {
+    if (!selected || !previewKey || keys.current.get(selected.id) === previewKey) return;
+    let cancelled = false;
+    const id = selected.id;
+    const timer = window.setTimeout(async () => {
+      patchItem(id, { status: 'processing' });
+      try {
+        const current = itemsRef.current.find((i) => i.id === id);
+        if (!current) return;
+        const output = await processItem(current, settings, selectedIndex);
+        if (cancelled) {
+          URL.revokeObjectURL(output.url);
+          return;
+        }
+        keys.current.set(id, previewKey);
+        const prev = itemsRef.current.find((i) => i.id === id)?.output;
+        if (prev) URL.revokeObjectURL(prev.url);
+        patchItem(id, { output, status: 'done', error: null });
+      } catch (err) {
+        if (!cancelled) patchItem(id, { status: 'error', error: (err as Error).message });
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey]);
+
+  const exportAll = useCallback(async () => {
+    const list = itemsRef.current.filter((i) => i.width > 0);
+    if (!list.length) return;
+    setExporting({ done: 0, total: list.length });
+    const results: { blob: Blob; name: string }[] = [];
+    let failed = 0;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const index = itemsRef.current.indexOf(item);
+      const key = settingsKey(item, settings, index);
+      try {
+        let output = keys.current.get(item.id) === key ? item.output : null;
+        if (!output) {
+          output = await processItem(item, settings, index);
+          keys.current.set(item.id, key);
+          if (item.output) URL.revokeObjectURL(item.output.url);
+          patchItem(item.id, { output, status: 'done', error: null });
+        }
+        results.push({ blob: output.blob, name: output.name });
+      } catch (err) {
+        failed += 1;
+        patchItem(item.id, { status: 'error', error: (err as Error).message });
+      }
+      setExporting({ done: i + 1, total: list.length });
+    }
+    try {
+      if (results.length === 1) {
+        download(results[0].blob, results[0].name);
+      } else if (results.length > 1) {
+        const { default: JSZip } = await import('jszip');
+        const zip = new JSZip();
+        const names = uniqueNames(results.map((r) => r.name));
+        results.forEach((r, i) => zip.file(names[i], r.blob));
+        const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+        download(blob, `image-magic-pro-${results.length}-images.zip`);
+      }
+      setNotice(failed ? `${failed} image${failed > 1 ? 's' : ''} couldn't be processed. The rest were downloaded.` : null);
+    } finally {
+      setExporting(null);
+    }
+  }, [settings, patchItem]);
+
+  const downloadOne = useCallback((id: string) => {
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (item?.output) download(item.output.blob, item.output.name);
+  }, []);
+
+  // Paste from clipboard anywhere on the page.
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      const files = Array.from(e.clipboardData?.files ?? []).filter(isSupportedFile);
+      if (files.length) {
+        e.preventDefault();
+        addFiles(files);
+      }
+    }
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addFiles]);
+
+  return {
+    items,
+    selected,
+    selectedIndex,
+    settings,
+    tool,
+    cropRatioId,
+    exporting,
+    notice,
+    setNotice,
+    setTool,
+    select: setSelectedId,
+    addFiles,
+    remove,
+    clear,
+    updateSettings,
+    setCrop,
+    applyCropRatio,
+    quickStart,
+    exportAll,
+    downloadOne,
+  };
+}
+
+export type Studio = ReturnType<typeof useStudio>;
