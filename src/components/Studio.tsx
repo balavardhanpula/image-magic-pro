@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Github, ImagePlus, Lock, X } from 'lucide-react';
+import { Github, ImagePlus, Loader2, Lock, X } from 'lucide-react';
 import { ACCEPT } from '@/lib/codec';
 import { QUICK_STARTS, type QuickStart } from '@/lib/presets';
 import { useStudio } from '@/lib/useStudio';
@@ -118,7 +118,7 @@ export function Studio() {
             <div className="panel-body">
               <ToolPanel studio={studio} />
             </div>
-            <ExportBox studio={studio} />
+            {studio.tool !== 'pdf' && studio.tool !== 'sheet' && <ExportBox studio={studio} />}
           </aside>
         </div>
       ) : (
@@ -127,7 +127,7 @@ export function Studio() {
             <span className="marks" aria-hidden="true"><i /><i /><i /><i /></span>
             <span className="drop-title">Drop images here</span>
             <span className="drop-sub">or click to choose · paste a screenshot with Ctrl+V</span>
-            <span className="drop-formats">JPEG · PNG · WebP · AVIF · HEIC · GIF · BMP</span>
+            <span className="drop-formats">JPEG · PNG · WebP · AVIF · HEIC · GIF · BMP · PDF</span>
           </button>
           <section className="starts" aria-labelledby="starts-title">
             <h1 id="starts-title">Compress, resize, crop and convert images. Free, and private by design.</h1>
@@ -152,12 +152,21 @@ export function Studio() {
         </div>
       )}
 
-      {studio.notice && (
-        <div className="toast" role="status">
-          <span>{studio.notice}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => studio.setNotice(null)}>
-            <X size={14} />
-          </button>
+      {(studio.busy || studio.notice) && (
+        <div className="toasts">
+          {studio.busy && (
+            <div className="busy" role="status">
+              <Loader2 className="spin" size={16} /> {studio.busy}
+            </div>
+          )}
+          {studio.notice && (
+            <div className="toast" role="status">
+              <span>{studio.notice}</span>
+              <button type="button" aria-label="Dismiss" onClick={() => studio.setNotice(null)}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -5,10 +5,10 @@ export function isHeic(file: File): boolean {
   return /hei[cf]/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
 }
 
-export const ACCEPT = 'image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,image/heic,image/heif,.heic,.heif';
+export const ACCEPT = 'image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,image/heic,image/heif,.heic,.heif,application/pdf,.pdf';
 
 export function isSupportedFile(file: File): boolean {
-  return file.type.startsWith('image/') || isHeic(file);
+  return file.type.startsWith('image/') || isHeic(file) || file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 
 const bitmaps = new Map<string, ImageBitmap>();

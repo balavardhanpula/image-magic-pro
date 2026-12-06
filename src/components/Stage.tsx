@@ -7,6 +7,7 @@ import { formatBytes, resolveFormat, supportsTransparency } from '@/lib/format';
 import { clampRect } from '@/lib/geometry';
 import { compose, ensureFonts } from '@/lib/pipeline';
 import { CROP_RATIOS } from '@/lib/presets';
+import { drawSheet, type SheetSettings } from '@/lib/sheet';
 import type { FileItem, Rect, Redaction, RedactStyle, Settings } from '@/lib/types';
 import type { Studio } from '@/lib/useStudio';
 
@@ -45,6 +46,9 @@ export function Stage({ studio }: { studio: Studio }) {
   if (tool === 'crop') {
     const ratio = CROP_RATIOS.find((c) => c.id === studio.cropRatioId)?.ratio ?? null;
     return <CropView item={selected} ratio={ratio} onChange={(r) => studio.setCrop(selected.id, r)} />;
+  }
+  if (tool === 'sheet') {
+    return <SheetView studio={studio} item={selected} sheet={studio.sheet} />;
   }
   if (tool === 'redact') {
     return (
@@ -356,6 +360,47 @@ function RedactView({
           </div>
         ))}
         {!list.length && <span className="redact-hint">Drag over anything you want to hide</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Live preview of the printable photo sheet. */
+function SheetView({ studio, item, sheet }: { studio: Studio; item: FileItem; sheet: SheetSettings }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: 1200, h: 1800 });
+  const { ref, box } = useFit(size.w, size.h);
+  const { renderEdited, settings } = studio;
+  const key = JSON.stringify([item.id, item.crop, item.redactions, settings.rotate, settings.flipH, settings.flipV, settings.watermark, settings.frame, sheet]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const photo = await renderEdited(item, '#ffffff');
+      if (cancelled || !canvasRef.current) return;
+      const full = drawSheet(photo, sheet);
+      // Show a lighter copy; the download uses the full 300 dpi sheet.
+      const scale = Math.min(1, 1400 / Math.max(full.width, full.height));
+      const c = canvasRef.current;
+      c.width = Math.round(full.width * scale);
+      c.height = Math.round(full.height * scale);
+      const ctx = c.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(full, 0, 0, c.width, c.height);
+      setSize({ w: full.width, h: full.height });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  return (
+    <div className="stage-fill" ref={ref}>
+      <div className="frame is-sheet" style={{ width: box.w, height: box.h }}>
+        <canvas ref={canvasRef} className="frame-layer" aria-label="Photo sheet preview" />
+        <span className="marks" aria-hidden="true"><i /><i /><i /><i /></span>
       </div>
     </div>
   );

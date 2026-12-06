@@ -1,6 +1,6 @@
 'use client';
 
-import { Bookmark, Crop, EyeOff, FileType2, Frame, Gauge, RotateCw, Scaling, ShieldCheck, Stamp } from 'lucide-react';
+import { Bookmark, Code2, Contact, Crop, EyeOff, FileText, FileType2, Frame, Gauge, RotateCw, Scaling, ShieldCheck, Stamp } from 'lucide-react';
 import type { ToolId } from '@/lib/useStudio';
 
 export const TOOLS: { id: ToolId; label: string; title?: string; icon: typeof Gauge }[] = [
@@ -12,6 +12,9 @@ export const TOOLS: { id: ToolId; label: string; title?: string; icon: typeof Ga
   { id: 'redact', label: 'Redact', title: 'Hide parts', icon: EyeOff },
   { id: 'watermark', label: 'Watermark', icon: Stamp },
   { id: 'frame', label: 'Frame', title: 'Screenshot frame', icon: Frame },
+  { id: 'pdf', label: 'PDF', title: 'PDF', icon: FileText },
+  { id: 'sheet', label: 'Passport', title: 'Passport photo sheet', icon: Contact },
+  { id: 'dev', label: 'Dev', title: 'Developer tools', icon: Code2 },
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
   { id: 'presets', label: 'Presets', title: 'Presets', icon: Bookmark },
 ];

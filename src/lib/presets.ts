@@ -13,6 +13,8 @@ export const CROP_RATIOS: CropRatio[] = [
   { id: '16:9', label: 'Wide 16:9', ratio: 16 / 9 },
   { id: '3:2', label: 'Photo 3:2', ratio: 3 / 2 },
   { id: '7:9', label: 'Form photo 3.5×4.5', ratio: 7 / 9 },
+  { id: '5:7', label: 'Stamp photo 2.5×3.5', ratio: 5 / 7 },
+  { id: '3:4', label: 'Photo 3:4', ratio: 3 / 4 },
   { id: '7:3', label: 'Signature 7:3', ratio: 7 / 3 },
 ];
 

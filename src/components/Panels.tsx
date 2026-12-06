@@ -8,6 +8,7 @@ import type { OutputFormat, ResizeMode, Settings } from '@/lib/types';
 import type { Studio } from '@/lib/useStudio';
 import { Chip, Chips, NumberField, PanelSection, Segmented, Toggle } from './ui';
 import { FramePanel, PresetsPanel, RedactPanel, WatermarkPanel } from './PanelsMore';
+import { DevPanel, PdfPanel, SheetPanel } from './PanelsMake';
 
 export function ToolPanel({ studio }: { studio: Studio }) {
   switch (studio.tool) {
@@ -31,6 +32,12 @@ export function ToolPanel({ studio }: { studio: Studio }) {
       return <FramePanel studio={studio} />;
     case 'presets':
       return <PresetsPanel studio={studio} />;
+    case 'pdf':
+      return <PdfPanel studio={studio} />;
+    case 'sheet':
+      return <SheetPanel studio={studio} />;
+    case 'dev':
+      return <DevPanel studio={studio} />;
   }
 }
 

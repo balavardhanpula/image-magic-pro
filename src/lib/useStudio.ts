@@ -1,14 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { forgetBitmap, getBitmap, isHeic, isSupportedFile, previewBlob } from './codec';
+import { encodeCanvas, forgetBitmap, getBitmap, isHeic, isSupportedFile, previewBlob } from './codec';
 import { forgetRedacted } from './effects';
+import { imagesToPdf, isPdf, pdfToImages, sheetToPdf, type PdfOptions, type PdfPage } from './pdf';
+import { DEFAULT_SHEET, drawSheet, paperFor, type SheetSettings } from './sheet';
 import { registerLogoFromDataUrl } from './logo';
 import type { SavedPreset } from './presetStore';
 import { readExif } from './exif';
 import { uniqueNames } from './format';
 import { centredCrop } from './geometry';
-import { processItem, settingsKey } from './pipeline';
+import { compose, ensureFonts, processItem, settingsKey } from './pipeline';
 import { CROP_RATIOS, type QuickStart } from './presets';
 import { DEFAULT_SETTINGS, type FileItem, type Rect, type Redaction, type RedactStyle, type Settings } from './types';
 
@@ -21,10 +23,14 @@ export type ToolId =
   | 'redact'
   | 'watermark'
   | 'frame'
+  | 'pdf'
+  | 'sheet'
+  | 'dev'
   | 'privacy'
   | 'presets';
 
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
+const MAX_PDF_BYTES = 150 * 1024 * 1024;
 
 function uid() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -51,6 +57,9 @@ export function useStudio() {
   const [notice, setNotice] = useState<string | null>(null);
   const [redactStyle, setRedactStyle] = useState<RedactStyle>('blur');
   const [activeRedaction, setActiveRedaction] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetSettings>(DEFAULT_SHEET);
+  const [pdfOptions, setPdfOptions] = useState<PdfOptions>({ pageSize: 'a4', margin: 'small' });
+  const [busy, setBusy] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -61,9 +70,37 @@ export function useStudio() {
     setItems((list) => list.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   }, []);
 
-  const addFiles = useCallback(
-    (incoming: FileList | File[]) => {
-      const files = Array.from(incoming);
+  const addImagesRef = useRef<(files: File[]) => void>(() => {});
+
+  const addFiles = useCallback((incoming: FileList | File[]) => {
+    const files = Array.from(incoming);
+    const pdfs = files.filter((f) => isPdf(f));
+    const images = files.filter((f) => !isPdf(f));
+    if (images.length) addImagesRef.current(images);
+    if (!pdfs.length) return;
+    (async () => {
+      for (const pdf of pdfs) {
+        if (pdf.size > MAX_PDF_BYTES) {
+          setNotice(`${pdf.name} is over 150 MB, so it was skipped.`);
+          continue;
+        }
+        try {
+          setBusy(`Opening ${pdf.name}…`);
+          const pages = await pdfToImages(pdf, (done, total) => setBusy(`Opening ${pdf.name}: page ${done} of ${total}`));
+          addImagesRef.current(pages);
+          setNotice(`Added ${pages.length} page${pages.length === 1 ? '' : 's'} from ${pdf.name}.`);
+        } catch (err) {
+          setNotice((err as Error).message);
+        } finally {
+          setBusy(null);
+        }
+      }
+    })();
+  }, []);
+
+  const addImages = useCallback(
+    (incoming: File[]) => {
+      const files = incoming;
       const accepted = files.filter((f) => isSupportedFile(f) && f.size <= MAX_FILE_BYTES);
       const skipped = files.length - accepted.length;
       if (skipped > 0) setNotice(`${skipped} file${skipped > 1 ? 's were' : ' was'} skipped: only images up to 60 MB.`);
@@ -109,6 +146,7 @@ export function useStudio() {
     },
     [patchItem],
   );
+  addImagesRef.current = addImages;
 
   const remove = useCallback((id: string) => {
     const item = itemsRef.current.find((i) => i.id === id);
@@ -151,6 +189,18 @@ export function useStudio() {
   }, []);
 
   const setCrop = useCallback((id: string, crop: Rect | null) => patchItem(id, { crop }), [patchItem]);
+
+  /** Moves an image earlier or later in the queue (sets PDF page order). */
+  const moveItem = useCallback((id: string, by: -1 | 1) => {
+    setItems((list) => {
+      const i = list.findIndex((x) => x.id === id);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= list.length) return list;
+      const next = list.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  }, []);
 
   const setRedactions = useCallback(
     (id: string, redactions: Redaction[]) => patchItem(id, { redactions }),
@@ -294,6 +344,74 @@ export function useStudio() {
     if (item?.output) download(item.output.blob, item.output.name);
   }, []);
 
+  /** The image with every edit applied, at full size. */
+  const renderEdited = useCallback(
+    async (item: FileItem, fill: string | null) => {
+      const bitmap = await getBitmap(item.id, item.file);
+      await ensureFonts(settings);
+      return compose(bitmap, item, settings, 1, fill);
+    },
+    [settings],
+  );
+
+  const updateSheet = useCallback((patch: Partial<SheetSettings>) => setSheet((s) => ({ ...s, ...patch })), []);
+  const updatePdfOptions = useCallback((patch: Partial<PdfOptions>) => setPdfOptions((s) => ({ ...s, ...patch })), []);
+
+  const exportPdf = useCallback(async () => {
+    const list = itemsRef.current.filter((i) => i.width > 0);
+    if (!list.length) return;
+    const keepPng = settings.format === 'png';
+    try {
+      const pages: PdfPage[] = [];
+      for (let i = 0; i < list.length; i++) {
+        setBusy(`Making PDF: page ${i + 1} of ${list.length}`);
+        const canvas = await renderEdited(list[i], keepPng ? null : '#ffffff');
+        const blob = await encodeCanvas(canvas, keepPng ? 'png' : 'jpeg', settings.quality, 0);
+        pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), kind: keepPng ? 'png' : 'jpeg', width: canvas.width, height: canvas.height });
+      }
+      setBusy('Saving PDF…');
+      const first = list[0].name.replace(/\.[^.]+$/, '').replace(/-page-\d+$/, '');
+      const name = list.length === 1 ? first : `${first || 'images'}-and-${list.length - 1}-more`;
+      const pdf = await imagesToPdf(pages, pdfOptions, name);
+      download(pdf, `${name}.pdf`);
+      setNotice(`Saved a ${list.length}-page PDF (${(pdf.size / 1024 / 1024).toFixed(pdf.size > 1024 * 1024 ? 1 : 2)} MB).`);
+    } catch (err) {
+      setNotice(`The PDF couldn't be made: ${(err as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [settings, pdfOptions, renderEdited]);
+
+  const exportSheet = useCallback(
+    async (kind: 'jpeg' | 'pdf') => {
+      const item = itemsRef.current.find((i) => i.id === selectedId);
+      if (!item || !item.width) return;
+      try {
+        setBusy('Making the photo sheet…');
+        const photo = await renderEdited(item, '#ffffff');
+        const canvas = drawSheet(photo, sheet);
+        const jpeg = await encodeCanvas(canvas, 'jpeg', 95, 0);
+        const base = item.name.replace(/\.[^.]+$/, '');
+        const { paper, size, widthMm, heightMm } = paperFor(sheet);
+        const label = `${base}-${size.id}-on-${paper.id}`;
+        if (kind === 'jpeg') download(jpeg, `${label}.jpg`);
+        else download(await sheetToPdf(new Uint8Array(await jpeg.arrayBuffer()), widthMm, heightMm), `${label}.pdf`);
+      } catch (err) {
+        setNotice(`The sheet couldn't be made: ${(err as Error).message}`);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [selectedId, sheet, renderEdited],
+  );
+
+  // Notices clear themselves so they never sit on top of the work.
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
   // Paste from clipboard anywhere on the page.
   useEffect(() => {
     function onPaste(e: ClipboardEvent) {
@@ -326,6 +444,7 @@ export function useStudio() {
     updateWatermark,
     updateFrame,
     setCrop,
+    moveItem,
     setRedactions,
     redactStyle,
     chooseRedactStyle,
@@ -333,6 +452,15 @@ export function useStudio() {
     setActiveRedaction,
     applyPreset,
     resetSettings,
+    busy,
+    setBusy,
+    sheet,
+    updateSheet,
+    pdfOptions,
+    updatePdfOptions,
+    exportPdf,
+    exportSheet,
+    renderEdited,
     applyCropRatio,
     quickStart,
     exportAll,
