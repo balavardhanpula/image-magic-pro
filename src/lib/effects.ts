@@ -212,7 +212,7 @@ export function applyFrame(image: HTMLCanvasElement, f: FrameSettings, fill: str
 
 /* ───────────── Watermark ───────────── */
 
-export const WATERMARK_FONT = '"Schibsted Grotesk Variable", "Schibsted Grotesk", system-ui, sans-serif';
+export const WATERMARK_FONT = '"Onest Variable", "Onest", system-ui, sans-serif';
 
 /** Top-left corner for a box of w×h placed at an anchor inside W×H. */
 export function anchorPoint(anchor: Exclude<Anchor, 'tile'>, W: number, H: number, w: number, h: number, margin: number) {

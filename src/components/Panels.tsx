@@ -188,7 +188,7 @@ function CropPanel({ studio }: { studio: Studio }) {
   const { selected } = studio;
   return (
     <>
-      <PanelSection title="Shape" hint="Picking a shape crops every image to it, centred. Then drag the box on each image to adjust.">
+      <PanelSection title="Shape" hint="A shape applies to every image, centred. Drag the box or its corners to adjust each one, then press Done to see the result.">
         <Chips label="Crop shape">
           {CROP_RATIOS.map((c) => (
             <Chip key={c.id} active={studio.cropRatioId === c.id} onClick={() => studio.applyCropRatio(c.id)}>
@@ -198,15 +198,16 @@ function CropPanel({ studio }: { studio: Studio }) {
         </Chips>
       </PanelSection>
       {selected?.crop && (
-        <>
-          <p className="readout">
-            Crop <b>{selected.crop.width} × {selected.crop.height}</b> at {selected.crop.x}, {selected.crop.y}
-          </p>
-          <button type="button" className="btn btn-quiet" onClick={() => studio.setCrop(selected.id, null)}>
-            Reset this image&apos;s crop
+        <div className="rowline">
+          <span>
+            <b>{selected.crop.width} × {selected.crop.height}</b> px
+          </span>
+          <button type="button" className="link" onClick={() => studio.setCrop(selected.id, null)}>
+            Reset
           </button>
-        </>
+        </div>
       )}
+
     </>
   );
 }
@@ -352,54 +353,5 @@ function PrivacyPanel({ studio }: { studio: Studio }) {
         )}
       </PanelSection>
     </>
-  );
-}
-
-export function ExportBox({ studio }: { studio: Studio }) {
-  const { selected, items, exporting } = studio;
-  const out = selected?.output;
-  const saved = selected && out ? 1 - out.blob.size / selected.size : 0;
-  const ready = items.filter((i) => i.width > 0).length;
-
-  return (
-    <div className="export">
-      {selected && (
-        <div className="export-stats" aria-live="polite">
-          {out ? (
-            <>
-              <p className="export-sizes">
-                {formatBytes(selected.size)} <span aria-hidden="true">→</span> <b>{formatBytes(out.blob.size)}</b>
-              </p>
-              <p className={`export-delta${saved < 0 ? ' is-bad' : ''}`}>
-                {saved >= 0 ? `${Math.round(saved * 100)}% smaller` : `${Math.round(-saved * 100)}% larger`}
-                {' · '}
-                {out.width} × {out.height} · {FORMAT_LABEL[out.format]}
-                {out.quality !== null && studio.settings.sizeMode === 'target' ? ` · quality ${out.quality}` : ''}
-              </p>
-              {out.missedTarget && <p className="export-warn">Couldn&apos;t get under {studio.settings.targetKB} KB. This is the smallest it gets.</p>}
-              {selected.status === 'error' && selected.error && <p className="export-warn">{selected.error}</p>}
-            </>
-          ) : selected.error ? (
-            <p className="export-warn">{selected.error}</p>
-          ) : (
-            <p className="muted">Working out the size…</p>
-          )}
-        </div>
-      )}
-      <div className="export-actions">
-        {selected?.output && items.length > 1 && (
-          <button type="button" className="btn btn-line" onClick={() => studio.downloadOne(selected.id)}>
-            This image
-          </button>
-        )}
-        <button type="button" className="btn btn-ink" onClick={studio.exportAll} disabled={!ready || Boolean(exporting)}>
-          {exporting
-            ? `Saving ${exporting.done} of ${exporting.total}…`
-            : ready > 1
-              ? `Download all ${ready} (ZIP)`
-              : 'Download'}
-        </button>
-      </div>
-    </div>
   );
 }

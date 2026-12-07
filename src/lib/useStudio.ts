@@ -52,6 +52,12 @@ export function useStudio() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [tool, setTool] = useState<ToolId>('compress');
+  // Crop and Redact edit the original; "Done" goes back to the tool before, which shows the result.
+  const toolBeforeEdit = useRef<ToolId>('compress');
+  useEffect(() => {
+    if (tool !== 'crop' && tool !== 'redact') toolBeforeEdit.current = tool;
+  }, [tool]);
+  const finishEdit = useCallback(() => setTool(toolBeforeEdit.current), []);
   const [cropRatioId, setCropRatioId] = useState('free');
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -436,6 +442,7 @@ export function useStudio() {
     notice,
     setNotice,
     setTool,
+    finishEdit,
     select: setSelectedId,
     addFiles,
     remove,

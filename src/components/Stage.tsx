@@ -119,8 +119,8 @@ function CompareView({ item, settings }: { item: FileItem; settings: Settings })
               className="frame-range"
               aria-label="Compare original and output"
             />
-            <span className="frame-tag is-before">Original · {formatBytes(item.size)}</span>
-            <span className="frame-tag is-after">Output · {formatBytes(out.blob.size)}</span>
+            <span className="frame-tag is-before">Before</span>
+            <span className="frame-tag is-after">After</span>
           </>
         )}
         {item.status === 'processing' && (
