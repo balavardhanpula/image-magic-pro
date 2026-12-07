@@ -12,7 +12,7 @@ import type { FileItem, Rect, Redaction, RedactStyle, Settings } from '@/lib/typ
 import type { Studio } from '@/lib/useStudio';
 
 /** Largest box with the given aspect that fits inside the element. */
-function useFit(width: number, height: number) {
+export function useFit(width: number, height: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -33,7 +33,7 @@ function useFit(width: number, height: number) {
   return { ref, box };
 }
 
-export function Stage({ studio }: { studio: Studio }) {
+export function Stage({ studio, narrow = false, onOpen }: { studio: Studio; narrow?: boolean; onOpen?: () => void }) {
   const { selected, tool, settings } = studio;
   if (!selected) return null;
   if (selected.status === 'loading' || !selected.width) {
@@ -61,20 +61,18 @@ export function Stage({ studio }: { studio: Studio }) {
       />
     );
   }
-  return <CompareView item={selected} settings={settings} />;
+  return narrow ? (
+    <HoldView item={selected} settings={settings} onOpen={onOpen} />
+  ) : (
+    <CompareView item={selected} settings={settings} />
+  );
 }
 
-function CompareView({ item, settings }: { item: FileItem; settings: Settings }) {
-  const out = item.output;
+/** The lossless "before": same crop, rotation and size, so only compression differs. */
+export function useReference(item: FileItem, settings: Settings) {
   const refCanvas = useRef<HTMLCanvasElement>(null);
-  const [split, setSplit] = useState(50);
   const [ref, setRef] = useState<{ w: number; h: number } | null>(null);
-  const width = out?.width ?? ref?.w ?? item.width;
-  const height = out?.height ?? ref?.h ?? item.height;
-  const { ref: boxRef, box } = useFit(width, height);
   const format = resolveFormat(settings.format, item.sourceFormat);
-
-  // "Before" is the same crop, rotation and size drawn losslessly, so only compression differs.
   useEffect(() => {
     let cancelled = false;
     Promise.all([getBitmap(item.id, item.file), ensureFonts(settings)]).then(([bitmap]) => {
@@ -91,6 +89,89 @@ function CompareView({ item, settings }: { item: FileItem; settings: Settings })
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, item.crop, item.redactions, settings.rotate, settings.flipH, settings.flipV, settings.resize, settings.background, settings.watermark, settings.frame, format]);
+  return { refCanvas, ref };
+}
+
+const HOLD_MS = 180;
+
+/**
+ * Phones: the result fills the space. Press and hold to see the original;
+ * a quick tap opens the full-screen viewer.
+ */
+function HoldView({ item, settings, onOpen }: { item: FileItem; settings: Settings; onOpen?: () => void }) {
+  const out = item.output;
+  const { refCanvas, ref } = useReference(item, settings);
+  const width = out?.width ?? ref?.w ?? item.width;
+  const height = out?.height ?? ref?.h ?? item.height;
+  const { ref: boxRef, box } = useFit(width, height);
+  const [holding, setHolding] = useState(false);
+  const timer = useRef<number | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+
+  function down(e: ReactPointerEvent) {
+    start.current = { x: e.clientX, y: e.clientY };
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setHolding(true);
+    }, HOLD_MS);
+  }
+  function up(e: ReactPointerEvent) {
+    const wasTap = timer.current !== null;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    setHolding(false);
+    const s = start.current;
+    start.current = null;
+    if (wasTap && s && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 10) onOpen?.();
+  }
+  function cancel() {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    start.current = null;
+    setHolding(false);
+  }
+
+  return (
+    <div className="stage-fill" ref={boxRef}>
+      <div
+        className="frame is-hold"
+        style={{ width: box.w, height: box.h }}
+        onPointerDown={down}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onPointerLeave={cancel}
+        onContextMenu={(e) => e.preventDefault()}
+        role="button"
+        tabIndex={0}
+        aria-label="Open full screen. Press and hold to see the original."
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpen?.();
+          }
+        }}
+      >
+        <canvas ref={refCanvas} className="frame-layer" aria-hidden="true" />
+        {out && !holding && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={out.url} alt="" className="frame-layer" draggable={false} />
+        )}
+        {out && <span className={`hold-chip${holding ? ' is-on' : ''}`}>{holding ? 'Original' : 'Hold to see original'}</span>}
+        {item.status === 'processing' && (
+          <span className="frame-busy"><Loader2 className="spin" size={14} /> Updating</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CompareView({ item, settings }: { item: FileItem; settings: Settings }) {
+  const out = item.output;
+  const [split, setSplit] = useState(50);
+  const { refCanvas, ref } = useReference(item, settings);
+  const width = out?.width ?? ref?.w ?? item.width;
+  const height = out?.height ?? ref?.h ?? item.height;
+  const { ref: boxRef, box } = useFit(width, height);
 
   return (
     <div className="stage-fill" ref={boxRef}>

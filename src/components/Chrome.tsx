@@ -39,6 +39,40 @@ export function ResultPill({ studio }: { studio: Studio }) {
   );
 }
 
+/** Phones: the same result as one short line at the top of the settings sheet. */
+export function StatusLine({ studio }: { studio: Studio }) {
+  const { selected, settings } = studio;
+  if (!selected) return <p className="status" />;
+  const out = selected.output;
+  if (selected.status === 'error' && selected.error) {
+    return (
+      <p className="status is-bad" role="status">
+        <AlertTriangle size={14} aria-hidden="true" /> <span>{selected.error}</span>
+      </p>
+    );
+  }
+  if (!out) {
+    return (
+      <p className="status" role="status">
+        <Loader2 className="spin" size={14} aria-hidden="true" /> <span>Working out the size…</span>
+      </p>
+    );
+  }
+  const saved = 1 - out.blob.size / selected.size;
+  return (
+    <p className="status" role="status" aria-live="polite">
+      <span>
+        {formatBytes(selected.size)} → <b>{formatBytes(out.blob.size)}</b>
+        <span className="status-meta" title={saved >= 0 ? `${Math.round(saved * 100)}% smaller` : `${Math.round(-saved * 100)}% larger`}>
+          {' · '}
+          {saved >= 0 ? `−${Math.round(saved * 100)}%` : `+${Math.round(-saved * 100)}%`}
+        </span>
+        {out.missedTarget && <span className="status-warn"> · over {settings.targetKB} KB</span>}
+      </span>
+    </p>
+  );
+}
+
 /** Save the current image, or all of them as a ZIP. */
 export function SaveButton({ studio }: { studio: Studio }) {
   const { items, selected, exporting } = studio;
@@ -108,7 +142,7 @@ export function SaveButton({ studio }: { studio: Studio }) {
 }
 
 /** Thumbnails of every image, with add and remove. */
-export function Filmstrip({ studio, onAdd }: { studio: Studio; onAdd: () => void }) {
+export function Filmstrip({ studio, onAdd, compact = false }: { studio: Studio; onAdd: () => void; compact?: boolean }) {
   const { items, selected } = studio;
   const before = items.reduce((s, i) => s + i.size, 0);
   const outputs = items.filter((i) => i.output);
@@ -122,7 +156,8 @@ export function Filmstrip({ studio, onAdd }: { studio: Studio; onAdd: () => void
   }, [selected?.id]);
 
   return (
-    <section className="strip" aria-label="Your images">
+    <section className={`strip${compact ? ' is-compact' : ''}`} aria-label="Your images">
+      {!compact && (
       <div className="strip-head">
         <p>
           <b>{items.length}</b> image{items.length === 1 ? '' : 's'}
@@ -140,6 +175,7 @@ export function Filmstrip({ studio, onAdd }: { studio: Studio; onAdd: () => void
           Remove all
         </button>
       </div>
+      )}
       <ul className="strip-list" ref={listRef}>
         {items.map((item) => {
           const active = item.id === selected?.id;

@@ -5,7 +5,9 @@ import { Check, ChevronUp, Github, ImagePlus, Loader2, Lock, X } from 'lucide-re
 import { ACCEPT } from '@/lib/codec';
 import { QUICK_STARTS, type QuickStart } from '@/lib/presets';
 import { useStudio } from '@/lib/useStudio';
-import { Filmstrip, ResultPill, SaveButton } from './Chrome';
+import { Filmstrip, ResultPill, SaveButton, StatusLine } from './Chrome';
+import { Viewer } from './Viewer';
+import { useNarrow } from '@/lib/useNarrow';
 import { ToolPanel } from './Panels';
 import { Stage } from './Stage';
 import { SideNav, TabBar, toolDef, ToolTabs } from './ToolRail';
@@ -31,7 +33,42 @@ export function Studio() {
   const current = toolDef(studio.tool);
   const toolLabel = current.title ?? current.label;
   const [tall, setTall] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  const narrow = useNarrow();
   const showResult = !['crop', 'redact', 'sheet'].includes(studio.tool);
+  const editing = studio.tool === 'crop' || studio.tool === 'redact';
+
+  // Phones: drag the sheet's top edge up or down; a tap toggles it.
+  const sheetRef = useRef<HTMLElement>(null);
+  const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
+  function sheetDown(e: React.PointerEvent) {
+    if ((e.target as HTMLElement).closest('.strip, button:not(.grabber)')) return;
+    const el = sheetRef.current;
+    if (!el) return;
+    drag.current = { y: e.clientY, h: el.getBoundingClientRect().height, moved: false };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function sheetMove(e: React.PointerEvent) {
+    const d = drag.current;
+    const el = sheetRef.current;
+    if (!d || !el) return;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dy) > 6) d.moved = true;
+    if (d.moved) {
+      el.style.transition = 'none';
+      el.style.height = `${Math.min(window.innerHeight * 0.8, Math.max(150, d.h - dy))}px`;
+    }
+  }
+  function sheetUp(e: React.PointerEvent) {
+    const d = drag.current;
+    const el = sheetRef.current;
+    drag.current = null;
+    if (!d || !el) return;
+    el.style.transition = '';
+    el.style.height = '';
+    if (!d.moved) setTall((t) => !t);
+    else setTall(e.clientY - d.y < -40 ? true : e.clientY - d.y > 40 ? false : tall);
+  }
 
   useEffect(() => {
     const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
@@ -113,22 +150,40 @@ export function Studio() {
       {hasItems ? (
         <div className={`work${tall ? ' is-tall' : ''}`}>
           <SideNav tool={studio.tool} onChange={studio.setTool} />
-          <main className="canvas" id="main">
+          <main
+            className={`canvas${editing ? ' is-editing' : ''}`}
+            id="main"
+            onPointerDownCapture={(e) => {
+              // Tapping the picture while the sheet is pulled up just lowers the sheet.
+              if (narrow && tall) {
+                e.stopPropagation();
+                setTall(false);
+              }
+            }}
+          >
             <div className="canvas-view">
-              <Stage studio={studio} />
-              {showResult && <ResultPill studio={studio} />}
+              <Stage studio={studio} narrow={narrow} onOpen={() => studio.selected?.output && setViewing(true)} />
+              {showResult && !narrow && <ResultPill studio={studio} />}
               {(studio.tool === 'crop' || studio.tool === 'redact') && (
                 <button type="button" className="btn btn-accent stage-done" onClick={studio.finishEdit}>
                   <Check size={18} aria-hidden="true" /> Done
                 </button>
               )}
             </div>
-            <Filmstrip studio={studio} onAdd={pick} />
+            {!narrow && <Filmstrip studio={studio} onAdd={pick} />}
           </main>
-          <aside className="controls" aria-label={`${toolLabel} settings`}>
-            <button type="button" className="grabber" onClick={() => setTall((t) => !t)} aria-expanded={tall} aria-label={tall ? 'Show less of the settings' : 'Show more of the settings'}>
-              <ChevronUp size={18} aria-hidden="true" />
-            </button>
+          <aside className="controls" ref={sheetRef} aria-label={`${toolLabel} settings`}>
+            {narrow && (
+              <div className="sheet-head" onPointerDown={sheetDown} onPointerMove={sheetMove} onPointerUp={sheetUp} onPointerCancel={sheetUp}>
+                <button type="button" className="grabber" onClick={(e) => e.detail === 0 && setTall((t) => !t)} aria-expanded={tall} aria-label={tall ? 'Show less of the settings' : 'Show more of the settings'}>
+                  <ChevronUp size={18} aria-hidden="true" />
+                </button>
+                <div className="sheet-row">
+                  <StatusLine studio={studio} />
+                  {studio.items.length > 1 && <Filmstrip studio={studio} onAdd={pick} compact />}
+                </div>
+              </div>
+            )}
             <ToolTabs tool={studio.tool} onChange={studio.setTool} />
             <h2 className="controls-title">{toolLabel}</h2>
             <div className="controls-body">
@@ -176,6 +231,8 @@ export function Studio() {
           </section>
         </main>
       )}
+
+      {viewing && studio.selected && <Viewer item={studio.selected} settings={studio.settings} onClose={() => setViewing(false)} />}
 
       {dragging && (
         <div className="dropzone-overlay" aria-hidden="true">
